@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@theme {
+  --color-sidebar: #0F2338;
+  --color-on-sidebar: #F1F5F9;
+  --color-sidebar-muted: #94A3B8;
+  --color-sidebar-hover: #18324D;
+  --color-sidebar-active: #133C4B;
+  --color-sidebar-border: #1E3A56;
+
+  --color-success: #15803D;
+  --color-success-container: #DCFCE7;
+  --color-on-success-container: #14532D;
+  --color-warning: #B45309;
+  --color-warning-container: #FEF3C7;
+  --color-on-warning-container: #78350F;
+  --color-info: #0369A1;
+  --color-info-container: #E0F2FE;
+  --color-on-info-container: #0C4A6E;
+
+  --color-light-primary: #005A5D;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #E6F4F4;
+  --color-light-on-primary-container: #003739;
+  --color-light-secondary: #4A6173;
+  --color-light-secondary-container: #EBF1F5;
+  --color-light-on-secondary-container: #1B3343;
+  --color-light-error: #BA1A1A;
+  --color-light-error-container: #FFDAD6;
+  --color-light-on-error-container: #93000A;
+
+  --color-light-background: #F7F9FB;
+  --color-light-on-background: #0B1C30;
+  --color-light-surface: #FFFFFF;
+  --color-light-surface-dim: #EFF3F8;
+  --color-light-surface-container-low: #F7F9FB;
+  --color-light-surface-container: #F1F5F9;
+  --color-light-surface-container-high: #E2E8F0;
+  --color-light-on-surface: #0B1C30;
+  --color-light-on-surface-variant: #475569;
+  --color-light-outline: #64748B;
+  --color-light-outline-variant: #E2E8F0;
+
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-headline: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-title: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-body: "DM Sans", system-ui, sans-serif;
+  --font-label: "DM Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-body);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

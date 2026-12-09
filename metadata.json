@@ -1,0 +1,6 @@
+{
+  "name": "CareOps AI",
+  "description": "An AI workforce platform for hospital operations at Northstar Medical Centre, coordinating 8 specialized AI agents with human-in-the-loop approvals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
