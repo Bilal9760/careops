@@ -1,59 +1,86 @@
 import React, { useState } from 'react';
-import { Check, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { WorkspaceLayout } from '../components/WorkspaceLayout';
 import { useCareOps } from '../context/CareOpsContext';
-import { RoutePath, TaskPriority, TaskTeam } from '../types/careops';
+import { RoutePath, TaskPriority, TaskStatus, TaskTeam } from '../types/careops';
 
 interface StaffTasksPageProps {
   onNavigate: (route: RoutePath) => void;
 }
 
 export const StaffTasksPage: React.FC<StaffTasksPageProps> = ({ onNavigate }) => {
-  const { tasks, toggleTaskComplete, addStaffTask } = useCareOps();
+  const { tasks, hasPermission, updateTaskStatus, addStaffTask } = useCareOps();
   const [teamFilter, setTeamFilter] = useState<'All' | TaskTeam>('All');
   const [showAdd, setShowAdd] = useState(false);
 
   const [title, setTitle] = useState('');
   const [team, setTeam] = useState<TaskTeam>('Reception');
-  const [assignee, setAssignee] = useState('David Okafor');
   const [priority, setPriority] = useState<TaskPriority>('Standard');
-  const [dueTime, setDueTime] = useState('03:00 PM');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const visibleTasks = tasks.filter((t) => (teamFilter === 'All' ? true : t.team === teamFilter));
 
-  const handleAdd = (e: React.FormEvent) => {
+  const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
-    addStaffTask({
-      title: title.trim(),
-      team,
-      assignee,
-      priority,
-      dueTime,
-      sourceAgent: 'Staff Coordinator',
-      notes: 'Created manually in Staff Tasks queue.',
-    });
-    setTitle('');
-    setShowAdd(false);
+    if (!title.trim() || submitting) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      await addStaffTask({
+        title: title.trim(),
+        team,
+        priority,
+        notes: 'Created in Staff Tasks queue.',
+      });
+      setTitle('');
+      setShowAdd(false);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create task.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleStatusChange = async (
+    taskId: string,
+    nextStatus: TaskStatus,
+    currentStatus: TaskStatus
+  ) => {
+    if (nextStatus === currentStatus) return;
+    setErrorMsg(null);
+    try {
+      await updateTaskStatus(taskId, nextStatus, currentStatus);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to update task status.');
+    }
   };
 
   return (
     <WorkspaceLayout
       currentRoute="/staff-tasks"
       title="Staff Tasks"
-      subtitle="Role-routed operational follow-ups across Reception, Cardiology, Billing, and Ward B teams."
+      subtitle="Role-routed operational follow-ups with explicit status transitions and audit tracking."
       onNavigate={onNavigate}
       primaryAction={
-        <button
-          type="button"
-          onClick={() => setShowAdd((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-light-primary hover:bg-[#00494B] text-light-on-primary text-[13px] font-medium whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Assign Task
-        </button>
+        hasPermission('tasks:create') ? (
+          <button
+            type="button"
+            onClick={() => setShowAdd((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-light-primary hover:bg-[#00494B] text-light-on-primary text-[13px] font-medium whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Assign Task
+          </button>
+        ) : undefined
       }
     >
+      {errorMsg && (
+        <div className="mb-5 px-4 py-2.5 rounded-md bg-light-error/10 border border-light-error/30 text-light-error text-[13px]">
+          {errorMsg}
+        </div>
+      )}
+
       {showAdd && (
         <form
           onSubmit={handleAdd}
@@ -66,7 +93,7 @@ export const StaffTasksPage: React.FC<StaffTasksPageProps> = ({ onNavigate }) =>
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Confirm insurance card photo for morning intake"
+              placeholder="e.g., Confirm referral registration details with patient"
               className="w-full px-3 py-2 rounded-md border border-light-outline-variant bg-light-background text-[13px]"
             />
           </div>
@@ -79,6 +106,8 @@ export const StaffTasksPage: React.FC<StaffTasksPageProps> = ({ onNavigate }) =>
             >
               <option>Reception</option>
               <option>Cardiology</option>
+              <option>Radiology</option>
+              <option>General Surgery</option>
               <option>Billing</option>
               <option>Ward B</option>
             </select>
@@ -95,9 +124,10 @@ export const StaffTasksPage: React.FC<StaffTasksPageProps> = ({ onNavigate }) =>
             </select>
             <button
               type="submit"
-              className="px-4 py-2 rounded-md bg-light-primary text-light-on-primary text-[13px] font-medium shrink-0 cursor-pointer"
+              disabled={submitting}
+              className="px-4 py-2 rounded-md bg-light-primary text-light-on-primary text-[13px] font-medium disabled:opacity-50 shrink-0 cursor-pointer"
             >
-              Create
+              {submitting ? 'Saving...' : 'Create'}
             </button>
           </div>
         </form>
@@ -121,55 +151,66 @@ export const StaffTasksPage: React.FC<StaffTasksPageProps> = ({ onNavigate }) =>
           ))}
         </div>
         <span className="text-[12px] text-light-on-surface-variant tabular-nums">
-          {visibleTasks.filter((t) => !t.completed).length} open · {visibleTasks.filter((t) => t.completed).length} completed
+          {visibleTasks.filter((t) => t.status === 'Pending' || t.status === 'In Progress').length} open ·{' '}
+          {visibleTasks.filter((t) => t.status === 'Completed').length} completed
         </span>
       </div>
 
       <div className="bg-light-surface border border-light-outline-variant rounded-lg divide-y divide-light-outline-variant">
-        {visibleTasks.map((task) => (
-          <div
-            key={task.id}
-            className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-light-surface-container-low/60"
-          >
-            <div className="flex items-start gap-3.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => toggleTaskComplete(task.id)}
-                aria-label={task.completed ? 'Mark task open' : 'Mark task complete'}
-                className={`mt-0.5 w-5 h-5 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                  task.completed
-                    ? 'bg-light-primary border-light-primary text-white'
-                    : 'border-light-outline bg-light-surface hover:border-light-primary'
-                }`}
-              >
-                {task.completed && <Check className="w-3.5 h-3.5" />}
-              </button>
-              <div className="min-w-0">
-                <p
-                  className={`text-[14px] font-semibold ${
-                    task.completed ? 'line-through text-light-outline' : 'text-light-on-surface'
-                  }`}
-                >
-                  {task.title}
-                </p>
-                <p className="text-[12px] text-light-on-surface-variant mt-0.5">
-                  {task.id} · {task.team} · Assignee: {task.assignee} · Source: {task.sourceAgent}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-4 shrink-0 pl-8 sm:pl-0 text-[12px]">
-              <span
-                className={`font-semibold ${
-                  task.priority === 'High' ? 'text-light-error' : 'text-light-on-surface-variant'
-                }`}
-              >
-                {task.priority}
-              </span>
-              <span className="font-mono text-light-on-surface-variant tabular-nums">{task.dueTime}</span>
-            </div>
+        {visibleTasks.length === 0 ? (
+          <div className="p-8 text-center text-[13px] text-light-on-surface-variant">
+            No tasks match this filter.
           </div>
-        ))}
+        ) : (
+          visibleTasks.map((task) => {
+            const isTerminal = task.status === 'Completed' || task.status === 'Cancelled';
+            return (
+              <div
+                key={task.id}
+                className="p-4 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-light-surface-container-low/60"
+              >
+                <div className="min-w-0">
+                  <p
+                    className={`text-[14px] font-semibold ${
+                      task.status === 'Completed'
+                        ? 'line-through text-light-outline'
+                        : 'text-light-on-surface'
+                    }`}
+                  >
+                    {task.title}
+                  </p>
+                  <p className="text-[12px] text-light-on-surface-variant mt-0.5">
+                    {task.id.slice(0, 8)} · {task.team} · Assignee: {task.assignee} · Source: {task.sourceAgent}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0 text-[12px]">
+                  <span
+                    className={`font-semibold ${
+                      task.priority === 'High' ? 'text-light-error' : 'text-light-on-surface-variant'
+                    }`}
+                  >
+                    {task.priority}
+                  </span>
+                  <select
+                    aria-label={`Status for ${task.title}`}
+                    disabled={isTerminal || !hasPermission('tasks:update_status')}
+                    value={task.status}
+                    onChange={(e) =>
+                      handleStatusChange(task.id, e.target.value as TaskStatus, task.status)
+                    }
+                    className="px-2.5 py-1.5 rounded-md border border-light-outline-variant bg-light-background text-[12px] font-medium disabled:opacity-60"
+                  >
+                    <option value="Pending">Pending</option>
+                    <option value="In Progress">In Progress</option>
+                    <option value="Completed">Completed</option>
+                    <option value="Cancelled">Cancelled</option>
+                  </select>
+                </div>
+              </div>
+            );
+          })
+        )}
       </div>
     </WorkspaceLayout>
   );

@@ -18,80 +18,118 @@ export type AgentStatus = 'Active' | 'Paused' | 'Reviewing';
 
 export interface CareAgent {
   id: string;
+  code: string;
   name: string;
   role: string;
   departmentScope: string;
   status: AgentStatus;
-  tasksCompletedToday: number;
-  avgTurnaroundMinutes: number;
+  mvpImplemented: boolean;
+  previewOnly: boolean;
   guardrailRule: string;
   lastAction: string;
   lastUpdated: string;
   capabilities: string[];
 }
 
-export type WorkflowStepStatus = 'Completed' | 'In Progress' | 'Awaiting Approval' | 'Queued';
+export type WorkflowStepStatus =
+  | 'Completed'
+  | 'In Progress'
+  | 'Waiting for Approval'
+  | 'Queued'
+  | 'Failed'
+  | 'Cancelled'
+  | 'Rejected';
+
+export type WorkflowRunStatus =
+  | 'Draft'
+  | 'Pending'
+  | 'Running'
+  | 'Waiting for Approval'
+  | 'Completed'
+  | 'Failed'
+  | 'Cancelled';
 
 export interface WorkflowStep {
   id: string;
+  stepKey: string;
+  stepOrder: number;
   title: string;
-  agentId: string;
+  agentCode: string;
   agentName: string;
-  status: WorkflowStepStatus;
+  status: string;
   summary: string;
-  outputPayload: string;
-  requiresApproval?: boolean;
+  outputPayload: Record<string, unknown>;
+  requiresApproval: boolean;
   timestamp: string;
 }
 
 export interface WorkflowPipeline {
   id: string;
   title: string;
+  instruction: string;
   department: string;
-  patientRef: string;
-  initiatedBy: string;
   createdAt: string;
-  status: 'Running' | 'Awaiting Approval' | 'Completed';
+  status: WorkflowRunStatus;
+  threadId: string;
+  executionPlan: Record<string, unknown>;
+  errorMessage: string | null;
+  completedAt: string | null;
   steps: WorkflowStep[];
 }
 
-export type ApprovalCategory = 'Appointment' | 'Billing' | 'Patient Reply' | 'Discharge';
-export type ApprovalStatus = 'Pending' | 'Approved' | 'Revision Requested' | 'Rejected';
+export type ApprovalStatus =
+  | 'Pending'
+  | 'Approved'
+  | 'Revision Requested'
+  | 'Rejected'
+  | 'Cancelled'
+  | 'Expired';
 
 export interface ApprovalItem {
   id: string;
+  workflowRunId: string | null;
   title: string;
-  category: ApprovalCategory;
+  category: string;
   department: string;
   proposedByAgent: string;
-  patientName: string;
-  mrn: string;
+  actionType: string;
+  actionHash: string;
   summary: string;
   rationale: string;
-  draftPayload: Record<string, string>;
+  draftPayload: Record<string, unknown>;
   status: ApprovalStatus;
   createdAt: string;
-  reviewedBy?: string;
-  reviewedAt?: string;
-  reviewNotes?: string;
-  linkedRecordId?: string;
-  linkedWorkflowId?: string;
+  linkedRecordType: string | null;
+  linkedRecordId: string | null;
 }
-
-export type AppointmentStatus = 'Confirmed' | 'Provisional AI Match' | 'Checked In' | 'Rescheduled';
 
 export interface AppointmentRecord {
   id: string;
-  patientName: string;
-  mrn: string;
+  patientId: string;
+  clinicianId: string;
   department: string;
-  clinician: string;
+  startAt: string;
+  endAt: string;
   date: string;
   timeSlot: string;
+  localTimezone: string;
   visitType: string;
-  status: AppointmentStatus;
-  matchedByAgent?: boolean;
+  status: string;
+  provisionalExpiresAt: string | null;
+  matchedByAgent: boolean;
+  approvalId: string | null;
   notes: string;
+}
+
+export interface AvailabilitySlot {
+  clinicianId: string;
+  clinicianName: string;
+  department: string;
+  startAtUtc: string;
+  endAtUtc: string;
+  localTimezone: string;
+  localDate: string;
+  localTimeRange: string;
 }
 
 export type EnquiryStatus = 'New' | 'Draft Ready' | 'Escalated to Clinician' | 'Sent';
@@ -105,39 +143,54 @@ export interface PatientEnquiry {
   message: string;
   receivedAt: string;
   isClinicalEscalation: boolean;
-  escalationReason?: string;
+  escalationReason?: string | null;
+  classification: string;
+  confidence: number | null;
   status: EnquiryStatus;
   assignedTeam: string;
-  aiDraftReply: string;
+  aiDraftReply: string | null;
 }
 
 export interface ExtractedDocument {
   id: string;
   fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  fileSha256: string;
+  storagePath: string;
   documentType: 'GP Referral' | 'Intake Packet' | 'Insurance Authorization' | 'Discharge Summary';
-  patientName: string;
-  mrn: string;
   department: string;
   uploadedAt: string;
-  confidencePercent: number;
+  extractionStatus: string;
   status: 'Extracted' | 'Verified' | 'Needs Review';
-  extractedFields: Array<{
-    label: string;
-    value: string;
-  }>;
+  extractedFields: Record<string, unknown>;
+  reviewRequiredFields: string[];
+  verifiedFields: Record<string, unknown>;
+  verifiedAt: string | null;
 }
 
 export type TaskPriority = 'High' | 'Standard' | 'Low';
-export type TaskTeam = 'Reception' | 'Cardiology' | 'Billing' | 'Ward B';
+export type TaskStatus = 'Pending' | 'In Progress' | 'Completed' | 'Cancelled';
+export type TaskTeam =
+  | 'Reception'
+  | 'Cardiology'
+  | 'Radiology'
+  | 'General Surgery'
+  | 'Billing'
+  | 'Ward B'
+  | 'Executive Administration';
 
 export interface StaffTask {
   id: string;
+  workflowRunId: string | null;
   title: string;
-  team: TaskTeam;
+  team: string;
+  assigneeId: string | null;
   assignee: string;
   priority: TaskPriority;
   dueTime: string;
   sourceAgent: string;
+  status: TaskStatus;
   completed: boolean;
   notes: string;
 }
@@ -146,12 +199,13 @@ export interface AuditLogEntry {
   id: string;
   timestamp: string;
   actor: string;
-  actorType: 'AI Agent' | 'Staff Member' | 'System Policy';
+  actorType: string;
   action: string;
   target: string;
   department: string;
-  policyCheck: 'Passed' | 'Human Approval Required' | 'Escalated';
+  policyCheck: string;
   details: string;
+  workflowRunId: string | null;
 }
 
 export interface IntegrationConnector {
@@ -159,8 +213,9 @@ export interface IntegrationConnector {
   name: string;
   vendor: string;
   protocol: string;
-  category: 'EHR' | 'Imaging' | 'Billing' | 'Messaging';
-  status: 'Connected' | 'Sync Paused';
+  category: string;
+  status: string;
+  isSimulated: boolean;
   lastSync: string;
   recordsSyncedToday: number;
   endpointSummary: string;
@@ -173,6 +228,9 @@ export interface StaffProfile {
   department: string;
   initials: string;
   email: string;
+  organizationId: string;
+  organizationName: string;
+  permissions: string[];
 }
 
 export interface WorkspaceSettings {
@@ -183,6 +241,25 @@ export interface WorkspaceSettings {
   requireApprovalBillingOverLimit: boolean;
   billingApprovalThreshold: number;
   requireApprovalDischargePackets: boolean;
-  autoEscalateClinicalKeywords: string[];
   auditRetentionDays: number;
+}
+
+export interface AnalyticsSummary {
+  totalWorkflows: number;
+  completedWorkflows: number;
+  waitingForApprovalWorkflows: number;
+  failedWorkflows: number;
+  pendingApprovals: number;
+  confirmedAppointments: number;
+  provisionalAppointments: number;
+  openTasks: number;
+  escalatedEnquiries: number;
+  documentsNeedingReview: number;
+}
+
+export interface BackendHealth {
+  status: string;
+  database: string;
+  geminiConfigured: boolean;
+  supabaseStorageConfigured: boolean;
 }

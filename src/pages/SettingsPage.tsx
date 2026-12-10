@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { RotateCcw, Save } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Save } from 'lucide-react';
 import { WorkspaceLayout } from '../components/WorkspaceLayout';
 import { useCareOps } from '../context/CareOpsContext';
 import { RoutePath } from '../types/careops';
@@ -9,41 +9,47 @@ interface SettingsPageProps {
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
-  const { settings, updateSettings, resetDemoData } = useCareOps();
+  const { settings, hasPermission, updateSettings } = useCareOps();
   const [form, setForm] = useState(settings);
+  const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleSave = (e: React.FormEvent) => {
+  useEffect(() => {
+    setForm(settings);
+  }, [settings]);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateSettings(form);
-    setSavedNotice('Hospital governance settings saved and logged to Audit Logs.');
-  };
-
-  const handleReset = () => {
-    resetDemoData();
-    setSavedNotice('Demo workspace data restored to Northstar Medical Centre baseline.');
+    if (saving) return;
+    setSaving(true);
+    setErrorMsg(null);
+    setSavedNotice(null);
+    try {
+      await updateSettings(form);
+      setSavedNotice('Hospital governance settings saved and logged to Audit Logs.');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save settings.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <WorkspaceLayout
       currentRoute="/settings"
       title="Settings"
-      subtitle="Configure Northstar Medical Centre human-in-the-loop approval gates and clinical escalation rules."
+      subtitle="Configure Northstar Medical Centre human-in-the-loop approval gates and retention rules."
       onNavigate={onNavigate}
-      primaryAction={
-        <button
-          type="button"
-          onClick={handleReset}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border border-light-outline-variant bg-light-surface hover:bg-light-surface-container text-[13px] font-medium text-light-on-surface whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <RotateCcw className="w-4 h-4" />
-          Reset Demo Data
-        </button>
-      }
     >
       {savedNotice && (
         <div className="mb-5 px-4 py-2.5 rounded-md bg-success-container text-on-success-container text-[13px] font-medium">
           {savedNotice}
+        </div>
+      )}
+      {errorMsg && (
+        <div className="mb-5 px-4 py-2.5 rounded-md bg-light-error/10 border border-light-error/30 text-light-error text-[13px]">
+          {errorMsg}
         </div>
       )}
 
@@ -59,9 +65,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
               </label>
               <input
                 type="text"
+                disabled
                 value={form.hospitalName}
-                onChange={(e) => setForm({ ...form, hospitalName: e.target.value })}
-                className="w-full px-3.5 py-2 rounded-md border border-light-outline-variant bg-light-background text-[13px]"
+                className="w-full px-3.5 py-2 rounded-md border border-light-outline-variant bg-light-surface-container text-[13px] text-light-on-surface-variant"
               />
             </div>
             <div>
@@ -70,9 +76,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
               </label>
               <input
                 type="text"
+                disabled
                 value={form.campusCode}
-                onChange={(e) => setForm({ ...form, campusCode: e.target.value })}
-                className="w-full px-3.5 py-2 rounded-md border border-light-outline-variant bg-light-background text-[13px] font-mono"
+                className="w-full px-3.5 py-2 rounded-md border border-light-outline-variant bg-light-surface-container text-[13px] font-mono text-light-on-surface-variant"
               />
             </div>
           </div>
@@ -105,6 +111,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
               <input
                 type="checkbox"
                 checked={form[item.key]}
+                disabled={!hasPermission('settings:update')}
                 onChange={(e) => setForm({ ...form, [item.key]: e.target.checked })}
                 className="mt-1 h-4 w-4 accent-[#005A5D]"
               />
@@ -112,55 +119,63 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onNavigate }) => {
             </label>
           ))}
 
-          <div className="pt-2 max-w-xs">
-            <label className="block text-[12px] font-semibold text-light-on-surface mb-1">
-              Billing Approval Threshold (USD)
-            </label>
-            <input
-              type="number"
-              min={0}
-              step={50}
-              value={form.billingApprovalThreshold}
-              onChange={(e) =>
-                setForm({ ...form, billingApprovalThreshold: Number(e.target.value) || 0 })
-              }
-              className="w-full px-3.5 py-2 rounded-md border border-light-outline-variant bg-light-background text-[13px] font-mono tabular-nums"
-            />
+          <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-[12px] font-semibold text-light-on-surface mb-1">
+                Billing Approval Threshold (USD)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={50}
+                disabled={!hasPermission('settings:update')}
+                value={form.billingApprovalThreshold}
+                onChange={(e) =>
+                  setForm({ ...form, billingApprovalThreshold: Number(e.target.value) || 0 })
+                }
+                className="w-full px-3.5 py-2 rounded-md border border-light-outline-variant bg-light-background text-[13px] font-mono tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] font-semibold text-light-on-surface mb-1">
+                Audit Retention (Days)
+              </label>
+              <input
+                type="number"
+                min={30}
+                max={3650}
+                disabled={!hasPermission('settings:update')}
+                value={form.auditRetentionDays}
+                onChange={(e) =>
+                  setForm({ ...form, auditRetentionDays: Number(e.target.value) || 365 })
+                }
+                className="w-full px-3.5 py-2 rounded-md border border-light-outline-variant bg-light-background text-[13px] font-mono tabular-nums"
+              />
+            </div>
           </div>
         </section>
 
-        <section className="bg-light-surface border border-light-outline-variant rounded-lg p-6 space-y-3">
+        <section className="bg-light-surface border border-light-outline-variant rounded-lg p-6 space-y-2">
           <h2 className="font-title text-[16px] font-semibold text-light-on-surface">
-            Clinical Escalation Guardrail Keywords
+            Clinical Escalation Guardrail Policy
           </h2>
           <p className="text-[13px] text-light-on-surface-variant">
-            Enquiries matching these clinical symptom terms automatically suppress AI reply drafting and route to Triage Nursing.
+            Two-layer fail-closed clinical screening is enforced server-side across all incoming patient enquiries and cannot be disabled.
           </p>
-          <input
-            type="text"
-            value={form.autoEscalateClinicalKeywords.join(', ')}
-            onChange={(e) =>
-              setForm({
-                ...form,
-                autoEscalateClinicalKeywords: e.target.value
-                  .split(',')
-                  .map((s) => s.trim())
-                  .filter(Boolean),
-              })
-            }
-            className="w-full px-3.5 py-2 rounded-md border border-light-outline-variant bg-light-background text-[13px]"
-          />
         </section>
 
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-light-primary hover:bg-[#00494B] text-light-on-primary text-[13px] font-medium cursor-pointer"
-          >
-            <Save className="w-4 h-4" />
-            Save Governance Settings
-          </button>
-        </div>
+        {hasPermission('settings:update') && (
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-light-primary hover:bg-[#00494B] disabled:opacity-50 text-light-on-primary text-[13px] font-medium cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              {saving ? 'Saving...' : 'Save Governance Settings'}
+            </button>
+          </div>
+        )}
       </form>
     </WorkspaceLayout>
   );

@@ -1,8 +1,16 @@
 node_modules/
+backend/.venv/
+backend/.pytest_cache/
+__pycache__/
+*.py[cod]
 build/
 dist/
 coverage/
 .DS_Store
 *.log
+*.md
+!DECISION.md
+!AGENTS.md
+!agents.md
 .env*
 !.env.example

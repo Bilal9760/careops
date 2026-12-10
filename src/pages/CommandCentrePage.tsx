@@ -17,9 +17,9 @@ interface CommandCentrePageProps {
 }
 
 const PRESET_COMMANDS = [
-  'Schedule Cardiology echo follow-up and extract referral packet',
-  'Prepare Ward B Room 412-B discharge transport and EVS alert',
-  'Audit pending outpatient radiology invoice variance over $500',
+  "Process this patient's appointment enquiry, extract their registration details, find an available appointment slot, prepare a confirmation and assign a follow-up task to reception.",
+  'Schedule Cardiology echo follow-up and assign a reception intake verification task.',
+  'Coordinate Radiology diagnostic slot check and prepare patient confirmation.',
 ];
 
 export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate }) => {
@@ -28,68 +28,72 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
     workflows,
     approvals,
     enquiries,
+    documents,
     tasks,
     auditLogs,
+    analytics,
+    hasPermission,
     runCommandWorkflow,
   } = useCareOps();
 
   const [commandInput, setCommandInput] = useState('');
-  const [lastSpawned, setLastSpawned] = useState<{ workflowId: string; approvalId: string; text: string } | null>(null);
+  const [selectedDocumentId, setSelectedDocumentId] = useState<string>('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [lastSpawned, setLastSpawned] = useState<{
+    workflowId: string;
+    approvalId: string | null;
+    text: string;
+  } | null>(null);
 
   const pendingApprovals = approvals.filter((a) => a.status === 'Pending');
-  const totalTasksToday = agents.reduce((sum, a) => sum + a.tasksCompletedToday, 0);
-  const openStaffTasks = tasks.filter((t) => !t.completed).length;
-  const clinicalEscalations = enquiries.filter((e) => e.isClinicalEscalation && e.status !== 'Sent');
+  const activeAgentsCount = agents.filter((a) => a.mvpImplemented && a.status !== 'Paused').length;
+  const openStaffTasks =
+    analytics?.openTasks ??
+    tasks.filter((t) => t.status === 'Pending' || t.status === 'In Progress').length;
+  const clinicalEscalations = enquiries.filter(
+    (e) => e.isClinicalEscalation && e.status !== 'Sent'
+  );
+  const activeWorkflowsCount = workflows.filter(
+    (w) => !['Completed', 'Cancelled', 'Failed'].includes(w.status)
+  ).length;
+  const completedWorkflowsCount =
+    analytics?.completedWorkflows ?? workflows.filter((w) => w.status === 'Completed').length;
 
   const departments = [
-    {
-      name: 'Cardiology',
-      lead: 'Dr. Priya Nair / C. Lin',
-      activeFlows: workflows.filter((w) => w.department === 'Cardiology' && w.status !== 'Completed').length,
-      pendingApprovals: pendingApprovals.filter((a) => a.department === 'Cardiology').length,
-      avgTurnaround: '1.8 min',
-      state: 'Normal Load',
-    },
-    {
-      name: 'Radiology',
-      lead: 'Dr. Samuel Boateng',
-      activeFlows: workflows.filter((w) => w.department === 'Radiology' && w.status !== 'Completed').length,
-      pendingApprovals: pendingApprovals.filter((a) => a.department === 'Radiology').length,
-      avgTurnaround: '2.1 min',
-      state: 'Normal Load',
-    },
-    {
-      name: 'Outpatient Billing',
-      lead: 'Martin Alvarez',
-      activeFlows: workflows.filter((w) => w.department === 'Outpatient Billing' && w.status !== 'Completed').length,
-      pendingApprovals: pendingApprovals.filter((a) => a.department === 'Outpatient Billing').length,
-      avgTurnaround: '3.2 min',
-      state: 'Review Queue',
-    },
-    {
-      name: 'Ward B',
-      lead: 'Charge Nurse K. Vance',
-      activeFlows: workflows.filter((w) => w.department === 'Ward B' && w.status !== 'Completed').length,
-      pendingApprovals: pendingApprovals.filter((a) => a.department === 'Ward B').length,
-      avgTurnaround: '3.6 min',
-      state: 'Discharge Window',
-    },
-    {
-      name: 'General Surgery',
-      lead: 'Dr. Elena Rostova',
-      activeFlows: workflows.filter((w) => w.department === 'General Surgery' && w.status !== 'Completed').length,
-      pendingApprovals: pendingApprovals.filter((a) => a.department === 'General Surgery').length,
-      avgTurnaround: '1.4 min',
-      state: 'Nominal',
-    },
-  ];
+    { name: 'Cardiology', lead: 'Dr. Priya Nair / C. Lin' },
+    { name: 'Radiology', lead: 'Dr. Samuel Boateng' },
+    { name: 'General Surgery', lead: 'Dr. Elena Rostova' },
+    { name: 'Outpatient Billing', lead: 'Martin Alvarez' },
+    { name: 'Ward B', lead: 'Ward Charge Desk' },
+  ].map((d) => ({
+    ...d,
+    activeFlows: workflows.filter(
+      (w) => w.department === d.name && !['Completed', 'Cancelled', 'Failed'].includes(w.status)
+    ).length,
+    pendingApprovals: pendingApprovals.filter((a) => a.department === d.name).length,
+    openTasks: tasks.filter(
+      (t) => t.team === d.name && (t.status === 'Pending' || t.status === 'In Progress')
+    ).length,
+  }));
 
-  const handleSubmitCommand = (e: React.FormEvent) => {
+  const handleSubmitCommand = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!commandInput.trim()) return;
-    const result = runCommandWorkflow(commandInput);
-    setLastSpawned({ ...result, text: commandInput.trim() });
-    setCommandInput('');
+    if (!commandInput.trim() || submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const result = await runCommandWorkflow({
+        instruction: commandInput.trim(),
+        documentId: selectedDocumentId || null,
+      });
+      setLastSpawned({ ...result, text: commandInput.trim() });
+      setCommandInput('');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Failed to initiate workflow.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -112,11 +116,13 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
       {/* 4-Column Operational KPI Strip */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div className="bg-light-surface border border-light-outline-variant rounded-lg p-5">
-          <p className="text-[12px] font-medium text-light-on-surface-variant">Agent Actions Today</p>
+          <p className="text-[12px] font-medium text-light-on-surface-variant">Active MVP Agents</p>
           <p className="mt-2 font-headline text-[28px] font-semibold text-light-on-surface tabular-nums">
-            {totalTasksToday}
+            {activeAgentsCount} / {agents.filter((a) => a.mvpImplemented).length || 4}
           </p>
-          <p className="mt-1 text-[12px] text-success">Across {agents.filter((a) => a.status !== 'Paused').length} active agents</p>
+          <p className="mt-1 text-[12px] text-success">
+            {agents.filter((a) => a.previewOnly).length} preview-only agents
+          </p>
         </div>
 
         <button
@@ -124,7 +130,7 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
           onClick={() => onNavigate('/approval-centre')}
           className="text-left bg-light-surface border border-light-outline-variant hover:border-light-primary rounded-lg p-5 transition-colors cursor-pointer"
         >
-          <p className="text-[12px] font-medium text-light-on-surface-variant">Pending Staff Approvals</p>
+          <p className="text-[12px] font-medium text-light-on-surface-variant">Waiting for Your Approval</p>
           <p className="mt-2 font-headline text-[28px] font-semibold text-light-primary tabular-nums">
             {pendingApprovals.length}
           </p>
@@ -138,10 +144,10 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
         >
           <p className="text-[12px] font-medium text-light-on-surface-variant">Active Workflows</p>
           <p className="mt-2 font-headline text-[28px] font-semibold text-light-on-surface tabular-nums">
-            {workflows.filter((w) => w.status !== 'Completed').length}
+            {activeWorkflowsCount}
           </p>
           <p className="mt-1 text-[12px] text-light-on-surface-variant">
-            {workflows.filter((w) => w.status === 'Completed').length} completed today
+            {completedWorkflowsCount} completed
           </p>
         </button>
 
@@ -155,7 +161,7 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
             {openStaffTasks}
           </p>
           <p className="mt-1 text-[12px] text-warning tabular-nums">
-            {clinicalEscalations.length} clinical escalation alert
+            {clinicalEscalations.length} clinical escalation alert{clinicalEscalations.length === 1 ? '' : 's'}
           </p>
         </button>
       </section>
@@ -169,27 +175,49 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
               Natural-Language Workflow Console
             </h2>
             <p className="text-[13px] text-light-on-surface-variant mt-0.5">
-              Describe an operational coordination directive; CareOps routes steps across specialized agents and queues a staff approval gate.
+              Describe an operational coordination directive; CareOps orchestrates specialized agents and pauses for staff approval.
             </p>
           </div>
         </div>
 
-        <form onSubmit={handleSubmitCommand} className="flex flex-col sm:flex-row gap-3">
-          <input
-            type="text"
-            value={commandInput}
-            onChange={(e) => setCommandInput(e.target.value)}
-            placeholder="e.g., Coordinate Cardiology echo follow-up and extract GP referral for outpatient desk"
-            className="flex-1 px-4 py-2.5 rounded-md border border-light-outline-variant bg-light-background text-[14px] text-light-on-surface placeholder:text-light-outline focus:outline-none focus:border-light-primary"
-          />
-          <button
-            type="submit"
-            disabled={!commandInput.trim()}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-light-primary hover:bg-[#00494B] disabled:opacity-50 text-light-on-primary text-[14px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Send className="w-4 h-4" />
-            Dispatch Workflow
-          </button>
+        <form onSubmit={handleSubmitCommand} className="space-y-3">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <input
+              type="text"
+              value={commandInput}
+              onChange={(e) => setCommandInput(e.target.value)}
+              placeholder="Process this patient's appointment enquiry, extract their registration details..."
+              className="flex-1 px-4 py-2.5 rounded-md border border-light-outline-variant bg-light-background text-[14px] text-light-on-surface placeholder:text-light-outline focus:outline-none focus:border-light-primary"
+            />
+            <select
+              aria-label="Attach uploaded document"
+              value={selectedDocumentId}
+              onChange={(e) => setSelectedDocumentId(e.target.value)}
+              className="px-3 py-2.5 rounded-md border border-light-outline-variant bg-light-background text-[13px] text-light-on-surface sm:w-56"
+            >
+              <option value="">No attached document</option>
+              {documents.map((doc) => (
+                <option key={doc.id} value={doc.id}>
+                  {doc.fileName} ({doc.status})
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              disabled={!commandInput.trim() || submitting || !hasPermission('workflows:run')}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-light-primary hover:bg-[#00494B] disabled:opacity-50 text-light-on-primary text-[14px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+              {submitting ? 'Running Agents...' : 'Dispatch Workflow'}
+            </button>
+          </div>
+
+          {!hasPermission('workflows:run') && (
+            <p className="text-[12px] text-warning">
+              Your current role does not have permission to initiate new workflows.
+            </p>
+          )}
+          {submitError && <p className="text-[12px] text-light-error">{submitError}</p>}
         </form>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -199,7 +227,7 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
               key={preset}
               type="button"
               onClick={() => setCommandInput(preset)}
-              className="px-3 py-1 rounded-md bg-light-surface-container hover:bg-light-primary-container text-[12px] text-light-on-surface hover:text-light-on-primary-container border border-light-outline-variant transition-colors cursor-pointer"
+              className="px-3 py-1 rounded-md bg-light-surface-container hover:bg-light-primary-container text-[12px] text-light-on-surface hover:text-light-on-primary-container border border-light-outline-variant transition-colors cursor-pointer text-left"
             >
               {preset}
             </button>
@@ -212,7 +240,8 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
               <CheckCircle2 className="w-4 h-4 text-light-primary shrink-0 mt-0.5" />
               <div className="text-[13px]">
                 <p className="font-semibold text-light-on-primary-container">
-                  Workflow {lastSpawned.workflowId} initiated and queued at {lastSpawned.approvalId}
+                  Workflow {lastSpawned.workflowId} waiting for your approval
+                  {lastSpawned.approvalId ? ` (Proposal ${lastSpawned.approvalId})` : ''}
                 </p>
                 <p className="text-light-on-surface-variant mt-0.5">{lastSpawned.text}</p>
               </div>
@@ -250,7 +279,7 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
               onClick={() => onNavigate('/reports-analytics')}
               className="text-[12px] font-medium text-light-primary hover:underline cursor-pointer"
             >
-              View Throughput
+              View Analytics
             </button>
           </div>
           <div className="overflow-x-auto">
@@ -261,7 +290,7 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
                   <th className="py-3 px-4">Coordinator</th>
                   <th className="py-3 px-4 text-right">Active Flows</th>
                   <th className="py-3 px-4 text-right">Approvals</th>
-                  <th className="py-3 px-5 text-right">Avg Turnaround</th>
+                  <th className="py-3 px-5 text-right">Open Tasks</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant text-[13px]">
@@ -278,7 +307,7 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
                       </span>
                     </td>
                     <td className="py-3 px-5 text-right font-mono tabular-nums text-light-on-surface-variant">
-                      {dept.avgTurnaround}
+                      {dept.openTasks}
                     </td>
                   </tr>
                 ))}
@@ -299,7 +328,7 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
                       Clinical Escalation Guardrail Active
                     </h3>
                     <p className="mt-1 text-[13px] text-light-on-surface-variant">
-                      {clinicalEscalations[0].patientName} ({clinicalEscalations[0].id}) reported cardiac symptoms. Automated reply blocked; routed to Cardiology Triage Nurse.
+                      {clinicalEscalations[0].patientName} requires clinician review. Automated reply blocked.
                     </p>
                   </div>
                 </div>
@@ -317,7 +346,7 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
           <div className="bg-light-surface border border-light-outline-variant rounded-lg p-5">
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-title text-[15px] font-semibold text-light-on-surface">
-                Awaiting Staff Authorization
+                Waiting for Your Approval
               </h2>
               <button
                 type="button"
@@ -341,7 +370,7 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
                         {item.title}
                       </p>
                       <p className="text-[12px] text-light-on-surface-variant mt-0.5">
-                        {item.id} · {item.department} · {item.proposedByAgent}
+                        {item.department} · {item.proposedByAgent}
                       </p>
                     </div>
                     <button
@@ -371,19 +400,23 @@ export const CommandCentrePage: React.FC<CommandCentrePageProps> = ({ onNavigate
                 Full Ledger
               </button>
             </div>
-            <div className="space-y-2.5">
-              {auditLogs.slice(0, 3).map((entry) => (
-                <div key={entry.id} className="text-[12px] flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <span className="font-semibold text-light-on-surface">{entry.action}</span>
-                    <span className="text-light-on-surface-variant"> · {entry.actor}</span>
+            {auditLogs.length === 0 ? (
+              <p className="text-[13px] text-light-on-surface-variant">No audit events recorded yet.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {auditLogs.slice(0, 3).map((entry) => (
+                  <div key={entry.id} className="text-[12px] flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-light-on-surface">{entry.action}</span>
+                      <span className="text-light-on-surface-variant"> · {entry.actor}</span>
+                    </div>
+                    <span className="font-mono text-light-on-surface-variant tabular-nums shrink-0">
+                      {entry.timestamp}
+                    </span>
                   </div>
-                  <span className="font-mono text-light-on-surface-variant tabular-nums shrink-0">
-                    {entry.timestamp}
-                  </span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       </div>

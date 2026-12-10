@@ -63,7 +63,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
       route: '/workflow-studio',
       title: 'Workflow Studio',
       description: 'Visual step-by-step agent handoffs, live task progression, and workflow creation.',
-      meta: `${workflows.filter((w) => w.status === 'Awaiting Approval').length} awaiting gate`,
+      meta: `${workflows.filter((w) => w.status === 'Waiting for Approval').length} awaiting gate`,
       icon: <GitBranch className="w-[18px] h-[18px]" />,
     },
     {

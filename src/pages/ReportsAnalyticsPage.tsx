@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Download } from 'lucide-react';
 import { WorkspaceLayout } from '../components/WorkspaceLayout';
 import { useCareOps } from '../context/CareOpsContext';
@@ -9,42 +9,49 @@ interface ReportsAnalyticsPageProps {
 }
 
 export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ onNavigate }) => {
-  const { agents, workflows, approvals, auditLogs } = useCareOps();
-  const [range, setRange] = useState<'7D' | '30D' | 'Quarter'>('7D');
+  const { analytics, workflows, appointments, tasks, auditLogs } = useCareOps();
 
-  const multiplier = range === '7D' ? 1 : range === '30D' ? 4.2 : 12.5;
-  const totalCompleted = Math.round(
-    agents.reduce((sum, a) => sum + a.tasksCompletedToday, 0) * multiplier
+  const totalWf = analytics?.totalWorkflows ?? workflows.length;
+  const completedWf = analytics?.completedWorkflows ?? workflows.filter((w) => w.status === 'Completed').length;
+  const successRate = totalWf > 0 ? Math.round((completedWf / totalWf) * 100) : 0;
+
+  const deptNames = Array.from(
+    new Set([
+      'Cardiology',
+      'Radiology',
+      'General Surgery',
+      ...workflows.map((w) => w.department),
+      ...tasks.map((t) => t.team),
+    ])
   );
-  const approvalRate = approvals.length
-    ? Math.round(
-        (approvals.filter((a) => a.status === 'Approved').length /
-          Math.max(1, approvals.filter((a) => a.status !== 'Pending').length)) *
-          100
-      ) || 94
-    : 94;
 
-  const deptThroughput = [
-    { name: 'Cardiology', value: Math.round(310 * multiplier), turnaround: '1.8 min' },
-    { name: 'Radiology', value: Math.round(245 * multiplier), turnaround: '2.1 min' },
-    { name: 'General Surgery', value: Math.round(188 * multiplier), turnaround: '1.4 min' },
-    { name: 'Outpatient Billing', value: Math.round(264 * multiplier), turnaround: '3.2 min' },
-    { name: 'Ward B', value: Math.round(142 * multiplier), turnaround: '3.6 min' },
-  ];
+  const deptRows = deptNames.map((name) => ({
+    name,
+    workflowsCount: workflows.filter((w) => w.department === name).length,
+    confirmedAppts: appointments.filter((a) => a.department === name && a.status === 'Confirmed').length,
+    openTasks: tasks.filter(
+      (t) => t.team === name && (t.status === 'Pending' || t.status === 'In Progress')
+    ).length,
+  }));
 
-  const maxVal = Math.max(...deptThroughput.map((d) => d.value), 1);
+  const maxCount = Math.max(...deptRows.map((d) => d.workflowsCount + d.openTasks + d.confirmedAppts), 1);
 
   const handleExportCsv = () => {
     const rows = [
-      ['Department', 'Completed Actions', 'Avg Turnaround', 'Period'],
-      ...deptThroughput.map((d) => [d.name, String(d.value), d.turnaround, range]),
+      ['Department', 'Workflows', 'Confirmed Appointments', 'Open Tasks'],
+      ...deptRows.map((d) => [
+        d.name,
+        String(d.workflowsCount),
+        String(d.confirmedAppts),
+        String(d.openTasks),
+      ]),
     ];
     const csv = rows.map((r) => r.join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `careops-throughput-${range.toLowerCase()}.csv`;
+    a.download = 'careops-verified-analytics.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -53,7 +60,7 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ onNa
     <WorkspaceLayout
       currentRoute="/reports-analytics"
       title="Reports & Analytics"
-      subtitle="Departmental turnaround times, workflow throughput, and human-in-the-loop authorization metrics."
+      subtitle="Verified operational metrics computed strictly from PostgreSQL workflow, appointment, task, and audit records."
       onNavigate={onNavigate}
       primaryAction={
         <button
@@ -66,48 +73,33 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ onNa
         </button>
       }
     >
-      <div className="mb-6 flex items-center justify-between gap-4">
-        <div className="inline-flex items-center gap-1 p-1 bg-light-surface-container border border-light-outline-variant rounded-lg">
-          {(['7D', '30D', 'Quarter'] as const).map((r) => (
-            <button
-              key={r}
-              type="button"
-              onClick={() => setRange(r)}
-              className={`px-3.5 py-1.5 rounded-md text-[12px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                range === r
-                  ? 'bg-light-surface text-light-on-surface shadow-sm'
-                  : 'text-light-on-surface-variant hover:text-light-on-surface'
-              }`}
-            >
-              {r === '7D' ? 'Last 7 Days' : r === '30D' ? 'Last 30 Days' : 'Quarter'}
-            </button>
-          ))}
-        </div>
-      </div>
-
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <div className="bg-light-surface border border-light-outline-variant rounded-lg p-5">
-          <p className="text-[12px] text-light-on-surface-variant">Total Agent Actions</p>
+          <p className="text-[12px] text-light-on-surface-variant">Completed Workflows</p>
           <p className="mt-2 font-headline text-[28px] font-semibold text-light-on-surface tabular-nums">
-            {totalCompleted.toLocaleString()}
+            {completedWf} / {totalWf}
           </p>
-          <p className="mt-1 text-[12px] text-success">Period: {range}</p>
+          <p className="mt-1 text-[12px] text-success">{successRate}% completion rate</p>
         </div>
 
         <div className="bg-light-surface border border-light-outline-variant rounded-lg p-5">
-          <p className="text-[12px] text-light-on-surface-variant">First-Pass Approval Rate</p>
+          <p className="text-[12px] text-light-on-surface-variant">Pending Approvals</p>
           <p className="mt-2 font-headline text-[28px] font-semibold text-light-primary tabular-nums">
-            {approvalRate}%
+            {analytics?.pendingApprovals ?? 0}
           </p>
-          <p className="mt-1 text-[12px] text-light-on-surface-variant">Staff review accuracy</p>
+          <p className="mt-1 text-[12px] text-light-on-surface-variant">
+            {analytics?.waitingForApprovalWorkflows ?? 0} paused workflows
+          </p>
         </div>
 
         <div className="bg-light-surface border border-light-outline-variant rounded-lg p-5">
-          <p className="text-[12px] text-light-on-surface-variant">Active Workflows</p>
+          <p className="text-[12px] text-light-on-surface-variant">Confirmed Appointments</p>
           <p className="mt-2 font-headline text-[28px] font-semibold text-light-on-surface tabular-nums">
-            {workflows.length}
+            {analytics?.confirmedAppointments ?? 0}
           </p>
-          <p className="mt-1 text-[12px] text-light-on-surface-variant">Multi-agent pipelines</p>
+          <p className="mt-1 text-[12px] text-light-on-surface-variant">
+            {analytics?.provisionalAppointments ?? 0} provisional holds
+          </p>
         </div>
 
         <div className="bg-light-surface border border-light-outline-variant rounded-lg p-5">
@@ -115,25 +107,27 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ onNa
           <p className="mt-2 font-headline text-[28px] font-semibold text-light-on-surface tabular-nums">
             {auditLogs.length}
           </p>
-          <p className="mt-1 text-[12px] text-light-on-surface-variant">100% policy coverage</p>
+          <p className="mt-1 text-[12px] text-light-on-surface-variant">
+            {analytics?.escalatedEnquiries ?? 0} clinical escalations
+          </p>
         </div>
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Departmental Throughput Bars */}
         <section className="lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-lg p-6">
           <h2 className="font-title text-[15px] font-semibold text-light-on-surface mb-4">
-            Departmental Operational Throughput ({range})
+            Departmental Operational Workload (Verified Records)
           </h2>
           <div className="space-y-4">
-            {deptThroughput.map((dept) => {
-              const pct = Math.round((dept.value / maxVal) * 100);
+            {deptRows.map((dept) => {
+              const total = dept.workflowsCount + dept.openTasks + dept.confirmedAppts;
+              const pct = Math.round((total / maxCount) * 100);
               return (
                 <div key={dept.name}>
                   <div className="flex items-center justify-between text-[13px] mb-1.5">
                     <span className="font-medium text-light-on-surface">{dept.name}</span>
                     <span className="font-mono text-[12px] text-light-on-surface-variant tabular-nums">
-                      {dept.value.toLocaleString()} actions · {dept.turnaround} avg
+                      {dept.workflowsCount} flows · {dept.confirmedAppts} confirmed · {dept.openTasks} open tasks
                     </span>
                   </div>
                   <div className="h-2.5 w-full bg-light-surface-container rounded-full overflow-hidden">
@@ -148,20 +142,35 @@ export const ReportsAnalyticsPage: React.FC<ReportsAnalyticsPageProps> = ({ onNa
           </div>
         </section>
 
-        {/* Agent Turnaround Comparison */}
         <section className="lg:col-span-5 bg-light-surface border border-light-outline-variant rounded-lg p-6">
           <h2 className="font-title text-[15px] font-semibold text-light-on-surface mb-4">
-            Agent Completion Breakdown
+            Operational Bottlenecks &amp; Review Queues
           </h2>
           <div className="divide-y divide-light-outline-variant text-[13px]">
-            {agents.map((agent) => (
-              <div key={agent.id} className="py-2.5 flex items-center justify-between gap-3">
-                <span className="font-medium text-light-on-surface truncate">{agent.name}</span>
-                <span className="font-mono text-[12px] text-light-on-surface-variant tabular-nums shrink-0">
-                  {Math.round(agent.tasksCompletedToday * multiplier)} · {agent.avgTurnaroundMinutes}m
-                </span>
-              </div>
-            ))}
+            <div className="py-3 flex items-center justify-between">
+              <span className="text-light-on-surface-variant">Documents Needing Review</span>
+              <span className="font-mono font-semibold text-light-on-surface tabular-nums">
+                {analytics?.documentsNeedingReview ?? 0}
+              </span>
+            </div>
+            <div className="py-3 flex items-center justify-between">
+              <span className="text-light-on-surface-variant">Open Staff Tasks</span>
+              <span className="font-mono font-semibold text-light-on-surface tabular-nums">
+                {analytics?.openTasks ?? 0}
+              </span>
+            </div>
+            <div className="py-3 flex items-center justify-between">
+              <span className="text-light-on-surface-variant">Failed Workflows</span>
+              <span className="font-mono font-semibold text-light-error tabular-nums">
+                {analytics?.failedWorkflows ?? 0}
+              </span>
+            </div>
+            <div className="py-3 flex items-center justify-between">
+              <span className="text-light-on-surface-variant">Clinical Escalations</span>
+              <span className="font-mono font-semibold text-warning tabular-nums">
+                {analytics?.escalatedEnquiries ?? 0}
+              </span>
+            </div>
           </div>
         </section>
       </div>

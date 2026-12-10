@@ -47,12 +47,25 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
   primaryAction,
   children,
 }) => {
-  const { currentUser, approvals, enquiries, tasks } = useCareOps();
+  const {
+    isAuthenticated,
+    authLoading,
+    dataLoading,
+    errorBanner,
+    clearError,
+    currentUser,
+    approvals,
+    enquiries,
+    tasks,
+    agents,
+    workflows,
+    signOut,
+  } = useCareOps();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const pendingApprovals = approvals.filter((a) => a.status === 'Pending').length;
   const openEnquiries = enquiries.filter((e) => e.status !== 'Sent').length;
-  const openTasks = tasks.filter((t) => !t.completed).length;
+  const openTasks = tasks.filter((t) => t.status === 'Pending' || t.status === 'In Progress').length;
 
   const navGroups: NavGroup[] = [
     {
@@ -166,26 +179,39 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
       </nav>
 
       <div className="p-3 border-t border-sidebar-border shrink-0">
-        <div className="flex items-center justify-between gap-2 px-2 py-2 rounded-md bg-sidebar-hover/60">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-md bg-sidebar-active text-[#81D4D8] text-[12px] font-semibold flex items-center justify-center shrink-0">
-              {currentUser.initials}
-            </span>
-            <div className="min-w-0">
-              <p className="text-[12px] font-semibold text-on-sidebar truncate">{currentUser.name}</p>
-              <p className="text-[11px] text-sidebar-muted truncate">{currentUser.department}</p>
+        {currentUser ? (
+          <div className="flex items-center justify-between gap-2 px-2 py-2 rounded-md bg-sidebar-hover/60">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-8 h-8 rounded-md bg-sidebar-active text-[#81D4D8] text-[12px] font-semibold flex items-center justify-center shrink-0">
+                {currentUser.initials}
+              </span>
+              <div className="min-w-0">
+                <p className="text-[12px] font-semibold text-on-sidebar truncate">{currentUser.name}</p>
+                <p className="text-[11px] text-sidebar-muted truncate">{currentUser.department}</p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={async () => {
+                await signOut();
+                handleNav('/login');
+              }}
+              title="Sign Out"
+              aria-label="Sign Out"
+              className="p-1.5 text-sidebar-muted hover:text-on-sidebar rounded-md cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
           </div>
+        ) : (
           <button
             type="button"
             onClick={() => handleNav('/login')}
-            title="Switch Staff Profile"
-            aria-label="Switch Staff Profile"
-            className="p-1.5 text-sidebar-muted hover:text-on-sidebar rounded-md cursor-pointer shrink-0"
+            className="w-full py-2 px-3 rounded-md bg-sidebar-active text-[#81D4D8] text-[12px] font-semibold cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
+            Staff Sign In
           </button>
-        </div>
+        )}
       </div>
     </div>
   );
@@ -257,7 +283,45 @@ export const WorkspaceLayout: React.FC<WorkspaceLayoutProps> = ({
               )}
             </div>
           </div>
-          {children}
+          {errorBanner && (
+            <div className="mb-5 px-4 py-3 rounded-md border border-light-error/30 bg-light-error/10 text-light-error text-[13px] flex items-center justify-between gap-3">
+              <span>{errorBanner}</span>
+              <button
+                type="button"
+                onClick={clearError}
+                className="text-[12px] font-semibold underline shrink-0 cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {authLoading ? (
+            <div className="bg-light-surface border border-light-outline-variant rounded-lg p-10 text-center text-[14px] text-light-on-surface-variant">
+              Verifying hospital staff session...
+            </div>
+          ) : !isAuthenticated ? (
+            <div className="bg-light-surface border border-light-outline-variant rounded-lg p-8 max-w-lg mx-auto text-center space-y-4">
+              <h2 className="font-title text-[18px] font-semibold text-light-on-surface">
+                Staff Authentication Required
+              </h2>
+              <p className="text-[13px] text-light-on-surface-variant">
+                Sign in with your Supabase hospital staff credentials to view and authorize operational workflows.
+              </p>
+              <button
+                type="button"
+                onClick={() => onNavigate('/login')}
+                className="px-4 py-2 rounded-md bg-light-primary hover:bg-[#00494B] text-light-on-primary text-[13px] font-medium cursor-pointer"
+              >
+                Go to Staff Sign In
+              </button>
+            </div>
+          ) : dataLoading && agents.length === 0 && workflows.length === 0 ? (
+            <div className="bg-light-surface border border-light-outline-variant rounded-lg p-10 text-center text-[14px] text-light-on-surface-variant">
+              Loading operational workspace from CareOps API...
+            </div>
+          ) : (
+            children
+          )}
         </main>
       </div>
     </div>
